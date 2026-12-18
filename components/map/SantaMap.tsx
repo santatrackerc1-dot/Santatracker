@@ -8,6 +8,7 @@ import type { Topology } from "topojson-specification";
 import type { Schedule, TrackingState } from "@/lib/tracking/types";
 import { NORTH_POLE } from "@/lib/data/destinations";
 import { samplePath, splitAtAntimeridian } from "@/lib/geo/geo";
+import { loadCities, countryName } from "@/lib/data/cities";
 
 export interface MapFocus { lat: number; lon: number; label: string; n: number }
 interface Props { schedule: Schedule; state: TrackingState; follow: boolean; focus?: MapFocus | null; onSelectStop?: (id: string) => void }
@@ -90,6 +91,19 @@ export default function SantaMap({ schedule, state, follow, focus, onSelectStop 
       const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
       map.on("mouseenter", "stops", (e) => { map.getCanvas().style.cursor = "pointer"; const f = e.features?.[0]; if (f) popup.setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number]).setText(String(f.properties?.name)).addTo(map); });
       map.on("mouseleave", "stops", () => { map.getCanvas().style.cursor = ""; popup.remove(); });
+
+      // All ~66k cities as small dots, visible when zoomed in. Loaded lazily; failure is non-fatal.
+      loadCities().then((idx) => {
+        if (!mapRef.current) return;
+        const fc = { type: "FeatureCollection", features: idx.rows.map((r) => ({ type: "Feature", properties: { n: r[0], c: r[1], p: r[4] }, geometry: { type: "Point", coordinates: [r[3], r[2]] } })) };
+        map.addSource("cities", { type: "geojson", data: fc as never });
+        map.addLayer({ id: "cities", type: "circle", source: "cities", minzoom: 3, paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 1.2, 6, 3, 9, 4.5],
+          "circle-color": "#8fa0c4", "circle-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.45, 6, 0.85] } }, "stops");
+        const cpop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+        map.on("mouseenter", "cities", (e) => { map.getCanvas().style.cursor = "pointer"; const f = e.features?.[0]; if (f) cpop.setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number]).setText(`${f.properties?.n}, ${countryName(String(f.properties?.c))}`).addTo(map); });
+        map.on("mouseleave", "cities", () => { map.getCanvas().style.cursor = ""; cpop.remove(); });
+      }).catch(() => { /* city dots unavailable; route stops still work */ });
 
       map.addSource("focus", { type: "geojson", data: EMPTY as never });
       map.addLayer({ id: "focus-ring", type: "circle", source: "focus", paint: { "circle-radius": 11, "circle-color": "rgba(212,175,55,0.15)", "circle-stroke-color": "#d4af37", "circle-stroke-width": 2 } });
