@@ -1,29 +1,24 @@
 # WHAT'S COOKING (quick status for the next account)
 
-**Stage:** Phase 3 (tracking engine) done; Phase 4 (map + UI) next.
-**Last updated by:** Account 1.
+**Stage:** Phase 4 (tracking experience) first version built; Phase 6 QA + Phase 5 modules next.
+**Last updated by:** Account 1. Production build passes (`npm run build`). Engine tests 10/10.
 
-## Completed (code exists + tested)
-- Next.js 15 / React 19 / TypeScript / Tailwind scaffold; deps: maplibre-gl, framer-motion, lucide-react.
-- `lib/geo/geo.ts`: haversine, bearing, great-circle interpolation, antimeridian line splitting.
-- `lib/geo/time.ts`: IANA timezone offset helpers (UTC internally), duration formatting.
-- `lib/data/destinations.ts`: 31 ordered west-bound destinations (San Juan, Puerto Rico featured).
-- `lib/tracking/*`: deterministic schedule (02:00 local on Dec 25 per city), engine, event generation.
-- `lib/providers/simulation.ts`: simulation provider, always labelled "simulated".
-- `scripts/test-engine.ts`: 10 passing tests (`npx tsx --tsconfig tsconfig.json scripts/test-engine.ts`).
+## Working (code exists)
+- Tracking engine (`lib/geo`, `lib/tracking`, `lib/providers/simulation.ts`): 31-city west-bound route, arrivals at 02:00 local Dec 25, distance-aware gaps (max cruise 12,000 km/h), deterministic events with unique ids.
+- UI (`app/page.tsx`): MapLibre map with bundled country outlines (`public/data/countries-110m.json`), sleigh marker, flown/upcoming route (antimeridian-safe), city markers (green visited / red upcoming), Follow Santa toggle, click city to fly to it.
+- Dashboard (lat/lon, speed, distance traveled/remaining, visited/remaining, duration, status), Cities tab (search, local time, distance, status, ETA window, follow stars saved in localStorage, San Juan featured), Activity feed, Christmas countdown (visitor local tz, Eve/Day/Over modes), clock controls (Real time / Demo replay at 1x/60x/600x/3600x, saved in localStorage).
+- Permanent "SIMULATION MODE" banner. Source is labelled simulated everywhere.
 
-## Not done yet
-- No map/UI yet (still default Next.js page). No countdown, search, dashboard, command center, profile, feed.
-- Production build (`npm run build`) not yet run on our code. Not deployed to Vercel.
-- `npm audit` reports 2 vulnerabilities (1 high, 1 moderate); not yet investigated.
+## NOT verified
+- **Nothing has been tested in a real browser** (no browser in sandbox). Map rendering, marker animation, mobile layout and console errors are UNVERIFIED. First task for next session: open `npm run dev`/Vercel preview and check.
+- Not deployed to Vercel. No official data provider (none exists publicly).
 
-## Key discoveries
-- NORAD has **no documented public API/feed**. Cesium powers NORAD's 3D app but is not a data source. So: independent simulation, labelled as such. Provider interface allows an official provider later.
-- noradsanta.org does not resolve from the dev sandbox (network allowlist); not inspected directly.
+## Not built yet
+Command Center page, Santa/reindeer profile, 3D globe (Cesium evaluation), worldwide city search (only the 31 route cities are searchable), Puerto Rico dedicated page, weather, trivia, sound, shareable city pages, accessibility audit.
 
-## Decisions
-- Map: bundled Natural Earth country data (world-atlas) rendered by MapLibre, so the map works with zero external tile services. Optional vector tiles can be added later.
+## Known issues
+- `npm audit`: 2 vulns (1 high, 1 moderate) in deps; run `npm audit` and review (do not blindly `--force`).
+- Dates: mission is Dec 25 02:00 local per city; real-time mode shows "preflight" until the mission starts (~Dec 24 ~10:00 UTC), so use Demo replay to preview before then.
 
 ## Next steps
-1. Install world-atlas + topojson-client; build `components/map/SantaMap.tsx` (countries, route, markers, sleigh).
-2. Hook `useTracking` (provider + clock + demo speed). 3. Dashboard, countdown, destination search. 4. `npm run build`, fix audit.
+1. Run in browser, fix visual/mobile bugs. 2. Deploy to Vercel (import GitHub repo). 3. Command Center + profile pages. 4. Larger city dataset for search. 5. Puerto Rico page.
