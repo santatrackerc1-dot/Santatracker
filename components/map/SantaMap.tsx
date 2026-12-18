@@ -9,9 +9,26 @@ import type { Schedule, TrackingState } from "@/lib/tracking/types";
 import { NORTH_POLE } from "@/lib/data/destinations";
 import { samplePath, splitAtAntimeridian } from "@/lib/geo/geo";
 
-interface Props { schedule: Schedule; state: TrackingState; follow: boolean; focusId?: string | null; onSelectStop?: (id: string) => void }
+export interface MapFocus { lat: number; lon: number; label: string; n: number }
+interface Props { schedule: Schedule; state: TrackingState; follow: boolean; focus?: MapFocus | null; onSelectStop?: (id: string) => void }
 
+const clampLat = (lat: number) => Math.max(-84, Math.min(84, lat));
 const EMPTY = { type: "FeatureCollection", features: [] } as const;
+
+/** Natural Earth polygons that cross the date line (e.g. Russia, Fiji) come with lon jumping +-180; make rings continuous. Antarctica is dropped (not drawable in Mercator). */
+function unwrapRing(ring: number[][]): number[][] {
+  let off = 0; let prev = ring[0][0];
+  return ring.map(([lon, lat]) => { if (lon - prev > 180) off -= 360; else if (lon - prev < -180) off += 360; prev = lon; return [lon + off, lat]; });
+}
+function unwrapCountries(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCollection {
+  const features = fc.features.filter((f) => (f.properties as { name?: string } | null)?.name !== "Antarctica").map((f) => {
+    const g = f.geometry;
+    if (g.type === "Polygon") return { ...f, geometry: { ...g, coordinates: g.coordinates.map(unwrapRing) } };
+    if (g.type === "MultiPolygon") return { ...f, geometry: { ...g, coordinates: g.coordinates.map((p) => p.map(unwrapRing)) } };
+    return f;
+  });
+  return { ...fc, features } as GeoJSON.FeatureCollection;
+}
 
 function routeLines(schedule: Schedule, upTo: "visited" | "upcoming", visited: number) {
   const pts = [NORTH_POLE, ...schedule.stops.map((s) => s.dest), NORTH_POLE];
@@ -26,7 +43,7 @@ function routeLines(schedule: Schedule, upTo: "visited" | "upcoming", visited: n
   return { type: "FeatureCollection" as const, features: feats };
 }
 
-export default function SantaMap({ schedule, state, follow, focusId, onSelectStop }: Props) {
+export default function SantaMap({ schedule, state, follow, focus, onSelectStop }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
@@ -55,7 +72,7 @@ export default function SantaMap({ schedule, state, follow, focusId, onSelectSto
         const res = await fetch("/data/countries-110m.json");
         if (!res.ok) throw new Error(String(res.status));
         const topo = (await res.json()) as Topology;
-        const countries = feature(topo, topo.objects.countries as never);
+        const countries = unwrapCountries(feature(topo, topo.objects.countries as never) as unknown as GeoJSON.FeatureCollection);
         map.addSource("countries", { type: "geojson", data: countries as never });
         map.addLayer({ id: "land", type: "fill", source: "countries", paint: { "fill-color": "#13264a" } });
         map.addLayer({ id: "borders", type: "line", source: "countries", paint: { "line-color": "#27406d", "line-width": 0.6 } });
@@ -74,22 +91,27 @@ export default function SantaMap({ schedule, state, follow, focusId, onSelectSto
       map.on("mouseenter", "stops", (e) => { map.getCanvas().style.cursor = "pointer"; const f = e.features?.[0]; if (f) popup.setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number]).setText(String(f.properties?.name)).addTo(map); });
       map.on("mouseleave", "stops", () => { map.getCanvas().style.cursor = ""; popup.remove(); });
 
+      map.addSource("focus", { type: "geojson", data: EMPTY as never });
+      map.addLayer({ id: "focus-ring", type: "circle", source: "focus", paint: { "circle-radius": 11, "circle-color": "rgba(212,175,55,0.15)", "circle-stroke-color": "#d4af37", "circle-stroke-width": 2 } });
+
+      const outer = document.createElement("div"); // MapLibre owns outer's transform; never style it
       const node = document.createElement("div");
       node.setAttribute("role", "img"); node.setAttribute("aria-label", "Santa's sleigh");
       node.style.cssText = "font-size:30px;line-height:1;filter:drop-shadow(0 0 6px #d4af37);transition:transform .25s linear;cursor:pointer";
       node.textContent = "🛷";
+      outer.appendChild(node);
       sleighRef.current = node;
-      markerRef.current = new maplibregl.Marker({ element: node }).setLngLat([0, 90]).addTo(map);
+      markerRef.current = new maplibregl.Marker({ element: outer }).setLngLat([0, 84]).addTo(map);
       setLoaded(true);
     });
-    map.on("error", () => { /* non-fatal tile/style errors are handled per-source above */ });
+    map.on("error", (ev) => { console.warn("[map]", ev.error?.message ?? ev); });
     return () => { map.remove(); mapRef.current = null; markerRef.current = null; };
   }, [schedule]);
 
   // Update marker + route state
   useEffect(() => {
     const map = mapRef.current; if (!loaded || !map) return;
-    markerRef.current?.setLngLat([state.position.lon, state.position.lat]);
+    markerRef.current?.setLngLat([state.position.lon, clampLat(state.position.lat)]);
     if (sleighRef.current) sleighRef.current.style.transform = `scaleX(${state.bearing > 180 ? -1 : 1})`;
     if (lastVisited.current !== state.visited) {
       lastVisited.current = state.visited;
@@ -98,18 +120,19 @@ export default function SantaMap({ schedule, state, follow, focusId, onSelectSto
       const stopsSrc = map.getSource("stops") as GeoJSONSource;
       stopsSrc.setData({ type: "FeatureCollection", features: schedule.stops.map((s) => ({ type: "Feature", properties: { id: s.dest.id, name: s.dest.name, index: s.index, featured: !!s.dest.featured, visited: s.index < state.visited }, geometry: { type: "Point", coordinates: [s.dest.lon, s.dest.lat] } })) } as never);
     }
-    if (follow) map.easeTo({ center: [state.position.lon, state.position.lat], duration: 600, easing: (t) => t });
+    if (follow) map.easeTo({ center: [state.position.lon, clampLat(state.position.lat)], duration: 600, easing: (t) => t });
   }, [state, loaded, follow, schedule]);
 
   useEffect(() => {
-    const map = mapRef.current; if (!loaded || !map || !focusId) return;
-    const s = schedule.stops.find((x) => x.dest.id === focusId); if (!s) return;
-    map.flyTo({ center: [s.dest.lon, s.dest.lat], zoom: Math.max(map.getZoom(), 4.5), duration: 1400 });
-  }, [focusId, loaded, schedule]);
+    const map = mapRef.current; if (!loaded || !map || !focus) return;
+    const src = map.getSource("focus") as GeoJSONSource | undefined;
+    src?.setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: { label: focus.label }, geometry: { type: "Point", coordinates: [focus.lon, focus.lat] } }] } as never);
+    map.flyTo({ center: [focus.lon, clampLat(focus.lat)], zoom: Math.max(map.getZoom(), 5), duration: 1400 });
+  }, [focus, loaded]);
 
   return (
     <div className="relative h-full w-full">
-      <div ref={el} className="absolute inset-0" />
+      <div ref={el} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
       {!loaded && !error && <div className="absolute inset-0 grid place-items-center text-sm text-[var(--mute)]">Loading map…</div>}
       {error && <div className="absolute left-3 bottom-8 right-3 rounded bg-[var(--navy-800)] px-3 py-2 text-xs text-[var(--gold)]">{error}</div>}
       <div className="pointer-events-none absolute left-3 bottom-8 hidden rounded bg-[var(--navy-900)]/90 px-3 py-2 text-xs sm:block">

@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useTracking } from "@/hooks/useTracking";
 import Dashboard from "@/components/dashboard/Dashboard";
 import Countdown from "@/components/christmas/Countdown";
-import Destinations from "@/components/tracking/Destinations";
+import Destinations, { type FocusPoint } from "@/components/tracking/Destinations";
 import ActivityFeed from "@/components/tracking/ActivityFeed";
 import ClockControls from "@/components/navigation/ClockControls";
 
@@ -13,7 +13,7 @@ const SantaMap = dynamic(() => import("@/components/map/SantaMap"), { ssr: false
 type Tab = "dashboard" | "destinations" | "feed";
 const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
   { id: "dashboard", label: "Dashboard", icon: Gauge },
-  { id: "destinations", label: "Cities", icon: MapPin },
+  { id: "destinations", label: "Find city", icon: MapPin },
   { id: "feed", label: "Activity", icon: ListChecks },
 ];
 
@@ -21,8 +21,11 @@ export default function Home() {
   const t = useTracking();
   const [tab, setTab] = useState<Tab>("dashboard");
   const [follow, setFollow] = useState(true);
-  const [focus, setFocus] = useState<string | null>(null);
-  const focusCity = (id: string) => { setFollow(false); setFocus(null); setTimeout(() => setFocus(id), 0); };
+  const [focus, setFocus] = useState<{ lat: number; lon: number; label: string; n: number } | null>(null);
+  const focusPoint = (p: FocusPoint) => { setFollow(false); setFocus({ ...p, n: Date.now() }); };
+  const focusStop = (id: string) => { const s = t.schedule.stops.find((x) => x.dest.id === id); if (s) focusPoint({ lat: s.dest.lat, lon: s.dest.lon, label: s.dest.name }); };
+
+  if (!t.ready) return <div className="grid min-h-screen place-items-center text-sm text-[var(--mute)]">Loading Santa Command Center…</div>;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -32,7 +35,7 @@ export default function Home() {
             <h1 className="text-base font-semibold tracking-wide">SANTA COMMAND CENTER <span className="text-[var(--gold)]">2026</span></h1>
             <p className="text-[11px] text-[var(--mute)]">Independent tracker · not affiliated with NORAD</p>
           </div>
-          {t.ready && <ClockControls mode={t.clock.mode} speed={t.clock.speed} onLive={t.startLive} onDemo={(s) => t.startDemo(s)} onSpeed={t.setSpeed} />}
+          {<ClockControls mode={t.clock.mode} speed={t.clock.speed} onLive={t.startLive} onDemo={(s) => t.startDemo(s)} onSpeed={t.setSpeed} />}
         </div>
       </header>
       <div className="flex items-center gap-2 bg-[#3a2a05] px-4 py-1.5 text-xs text-[var(--gold)]" role="status">
@@ -41,7 +44,7 @@ export default function Home() {
       </div>
       <main className="mx-auto grid w-full max-w-[1400px] flex-1 gap-3 p-3 lg:grid-cols-[1fr_420px]">
         <div className="card relative h-[55vh] min-h-[320px] overflow-hidden lg:h-[calc(100vh-150px)]">
-          <SantaMap schedule={t.schedule} state={t.state} follow={follow} focusId={focus} onSelectStop={focusCity} />
+          <SantaMap schedule={t.schedule} state={t.state} follow={follow} focus={focus} onSelectStop={focusStop} />
           <button onClick={() => setFollow((f) => !f)} aria-pressed={follow} className={`absolute left-3 top-3 flex items-center gap-1.5 rounded-md border bg-[var(--navy-900)]/90 px-2.5 py-1.5 text-xs ${follow ? "border-[var(--gold)] text-[var(--gold)]" : "border-[var(--navy-700)]"}`}>
             <Crosshair className="h-3.5 w-3.5" />Follow Santa
           </button>
@@ -56,10 +59,13 @@ export default function Home() {
             ))}
           </nav>
           {tab === "dashboard" && <Dashboard state={t.state} schedule={t.schedule} />}
-          {tab === "destinations" && <Destinations schedule={t.schedule} state={t.state} onFocus={focusCity} />}
+          {tab === "destinations" && <Destinations schedule={t.schedule} state={t.state} onFocus={focusPoint} />}
           {tab === "feed" && <ActivityFeed events={t.state.events} nowMs={t.nowMs} />}
         </aside>
       </main>
+      <footer className="px-4 pb-4 text-center text-[11px] text-[var(--mute)]">
+        Simulated tracking. City data © GeoNames (CC BY 4.0). Country outlines: Natural Earth (public domain). Not affiliated with NORAD.
+      </footer>
     </div>
   );
 }
