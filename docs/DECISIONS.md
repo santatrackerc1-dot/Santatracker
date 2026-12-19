@@ -9,3 +9,4 @@
 8. 65,950-city dataset (GeoNames via all-the-cities, pop>=3000), lazy-loaded; tz via tz-lookup. Non-route cities use a labelled 02:00-local simulation rule.
 9. Antarctica dropped from base map; date-line polygons unwrapped client-side.
 10. Every-city tracking = longitude-aware delivery wave over all cities; sleigh flies hub backbone. Avoids a physically absurd 66k-stop flight path.
+11. City-to-city tour (user request: look faster, not steady over oceans). 957 stops, 50,000 km/h cap, NN window 60 (tuned by lab runs: 20/60/120/250/500). Hub provider kept as fallback.

@@ -1,6 +1,7 @@
 import type { LatLon } from "@/lib/geo/geo";
 
 export interface Destination extends LatLon {
+  hub?: boolean; // one of the original timezone hub cities
   id: string;
   name: string;
   country: string;
@@ -15,7 +16,7 @@ export const NORTH_POLE: LatLon & { name: string } = { name: "North Pole", lat: 
  * follows local time zones. Order must keep UTC offsets non-increasing.
  * Coordinates are approximate city centres.
  */
-export const DESTINATIONS: Destination[] = [
+export const DESTINATIONS: Destination[] = ([
   { id: "kiritimati", name: "Kiritimati", country: "Kiribati", lat: 1.87, lon: -157.4, tz: "Pacific/Kiritimati" },
   { id: "auckland", name: "Auckland", country: "New Zealand", lat: -36.85, lon: 174.76, tz: "Pacific/Auckland" },
   { id: "suva", name: "Suva", country: "Fiji", lat: -18.14, lon: 178.44, tz: "Pacific/Fiji" },
@@ -47,4 +48,4 @@ export const DESTINATIONS: Destination[] = [
   { id: "los-angeles", name: "Los Angeles", country: "United States", lat: 34.05, lon: -118.24, tz: "America/Los_Angeles" },
   { id: "anchorage", name: "Anchorage", country: "United States", lat: 61.22, lon: -149.9, tz: "America/Anchorage" },
   { id: "honolulu", name: "Honolulu", country: "United States", lat: 21.31, lon: -157.86, tz: "Pacific/Honolulu" },
-];
+] as Destination[]).map((d) => ({ ...d, hub: true }));

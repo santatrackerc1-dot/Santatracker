@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { createSimulationProvider } from "@/lib/providers/simulation";
+import { createTourProvider } from "@/lib/providers/tour";
+import type { CityRow } from "@/lib/data/cityTimes";
 import type { TrackingState } from "@/lib/tracking/types";
 
 export const MISSION_YEAR = 2026;
@@ -18,8 +20,9 @@ function load(): Saved | null {
   } catch { return null; }
 }
 
-export function useTracking() {
-  const provider = useMemo(() => createSimulationProvider(MISSION_YEAR), []);
+/** `cityRows`: when present the sleigh flies the city-to-city tour; null falls back to the 31-hub route. */
+export function useTracking(cityRows: CityRow[] | null) {
+  const provider = useMemo(() => (cityRows ? createTourProvider(MISSION_YEAR, cityRows) : createSimulationProvider(MISSION_YEAR)), [cityRows]);
   const schedule = provider.getSchedule();
   const [clock, setClock] = useState<Saved>({ mode: "live", speed: 1, anchorSim: 0, anchorReal: 0 });
   const [ready, setReady] = useState(false);

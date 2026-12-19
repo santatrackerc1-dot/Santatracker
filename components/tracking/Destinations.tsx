@@ -21,12 +21,13 @@ export default function Destinations({ schedule, state, onFocus }: { schedule: S
   const save = (n: City[]) => { setFollowed(n); try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* ignore */ } };
   const toggle = (c: City) => save(followed.some((f) => f.key === c.key) ? followed.filter((f) => f.key !== c.key) : [...followed, c]);
 
-  const routeCities = useMemo<City[]>(() => schedule.stops.map((s) => ({ key: `route|${s.dest.id}`, name: s.dest.name, cc: "", country: s.dest.country, lat: s.dest.lat, lon: s.dest.lon, pop: 0, tz: s.dest.tz, featured: s.dest.featured, routeStopId: s.dest.id })), [schedule]);
+  const stopById = useMemo(() => new Map(schedule.stops.map((x) => [x.dest.id, x])), [schedule]);
+  const routeCities = useMemo<City[]>(() => schedule.stops.filter((s) => s.dest.featured).map((s) => ({ key: `route|${s.dest.id}`, name: s.dest.name, cc: "", country: s.dest.country, lat: s.dest.lat, lon: s.dest.lon, pop: 0, tz: s.dest.tz, featured: s.dest.featured, routeStopId: s.dest.id })), [schedule]);
   const results = useMemo(() => (idx && q.trim().length >= 2 ? searchCities(idx, q) : null), [idx, q]);
   const list = results ?? [...followed, ...routeCities.filter((r) => r.featured && !followed.some((f) => f.key === r.key))];
 
   const arrivalFor = (c: City) => {
-    const stop = c.routeStopId ? schedule.stops.find((s) => s.dest.id === c.routeStopId) : null;
+    const stop = stopById.get(c.routeStopId ?? c.key) ?? null;
     return stop ? { ms: stop.arrivalMs, exact: true } : { ms: localToUtcMs(MISSION_YEAR, 12, 25, 2, 0, c.tz), exact: false };
   };
 
@@ -58,7 +59,7 @@ export default function Destinations({ schedule, state, onFocus }: { schedule: S
                 <div><span className="label">Santa is </span>{Math.round(haversineKm(state.position, c)).toLocaleString()} km away</div>
                 <div><span className="label">Status </span>{visited ? "Visited" : "Upcoming"}</div>
                 <div><span className="label">{visited ? "Visited at " : "Arrives in "}</span>{visited ? formatLocalTime(a.ms, c.tz) : formatDuration(a.ms - state.nowMs)}</div>
-                {!visited && <div className="col-span-2 text-[var(--mute)]">Estimate: about {formatLocalTime(a.ms, c.tz, { weekday: undefined })} local on Dec 25 ({a.exact ? "on Santa's simulated route" : "simulated 2:00 AM local rule"}). Not a real prediction.</div>}
+                {!visited && <div className="col-span-2 text-[var(--mute)]">Estimate: about {formatLocalTime(a.ms, c.tz, { weekday: undefined })} local on Dec 25 ({a.exact ? "on Santa's simulated sleigh route" : "simulated 2:00 AM local rule"}). Not a real prediction.</div>}
               </div>
             </li>
           );

@@ -7,7 +7,7 @@ import { feature } from "topojson-client";
 import type { Topology } from "topojson-specification";
 import type { Schedule, TrackingState } from "@/lib/tracking/types";
 import { NORTH_POLE } from "@/lib/data/destinations";
-import { samplePath, splitAtAntimeridian } from "@/lib/geo/geo";
+import { haversineKm, samplePath, splitAtAntimeridian } from "@/lib/geo/geo";
 import { countryName } from "@/lib/data/cities";
 import type { CityData } from "@/lib/data/cityTimes";
 
@@ -32,18 +32,19 @@ function unwrapCountries(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCollecti
   return { ...fc, features } as GeoJSON.FeatureCollection;
 }
 
-function routeLines(schedule: Schedule, upTo: "visited" | "upcoming", visited: number) {
+/** One static feature per leg (leg i leads to stop i; last leg returns to the pole). Visited state is applied with layer filters. */
+function legFeatures(schedule: Schedule) {
   const pts = [NORTH_POLE, ...schedule.stops.map((s) => s.dest), NORTH_POLE];
-  const feats: GeoJSON.Feature[] = [];
+  const features: GeoJSON.Feature[] = [];
   for (let i = 0; i < pts.length - 1; i++) {
-    const legIndex = i; // leg i leads to stop i (or back to the pole)
-    const done = legIndex < visited;
-    if ((upTo === "visited") !== done) continue;
-    const seg = samplePath(pts[i], pts[i + 1], 48);
-    feats.push({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: splitAtAntimeridian(seg) } });
+    const km = haversineKm(pts[i], pts[i + 1]);
+    const seg = samplePath(pts[i], pts[i + 1], Math.max(2, Math.min(48, Math.ceil(km / 400))));
+    features.push({ type: "Feature", properties: { i }, geometry: { type: "MultiLineString", coordinates: splitAtAntimeridian(seg) } });
   }
-  return { type: "FeatureCollection" as const, features: feats };
+  return { type: "FeatureCollection" as const, features };
 }
+
+const stopsFC = (schedule: Schedule, visited: number) => ({ type: "FeatureCollection", features: schedule.stops.filter((s) => s.dest.hub || s.dest.featured).map((s) => ({ type: "Feature", properties: { id: s.dest.id, name: s.dest.name, index: s.index, featured: !!s.dest.featured, visited: s.index < visited }, geometry: { type: "Point", coordinates: [s.dest.lon, s.dest.lat] } })) });
 
 export default function SantaMap({ schedule, state, follow, focus, cityData, onSelectStop }: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -53,6 +54,7 @@ export default function SantaMap({ schedule, state, follow, focus, cityData, onS
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastVisited = useRef(-1);
+  const doneRef = useRef(-1);
   const onSelectRef = useRef(onSelectStop);
   onSelectRef.current = onSelectStop;
 
@@ -66,7 +68,7 @@ export default function SantaMap({ schedule, state, follow, focus, cityData, onS
         center: [-40, 25], zoom: 1.3, minZoom: 0.8, maxZoom: 9, attributionControl: { compact: true },
       });
     } catch { setError("Map could not start (WebGL unavailable)."); return; }
-    mapRef.current = map;
+    mapRef.current = map; lastVisited.current = -1; doneRef.current = -1;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 
     map.on("load", async () => {
@@ -80,13 +82,10 @@ export default function SantaMap({ schedule, state, follow, focus, cityData, onS
         map.addLayer({ id: "borders", type: "line", source: "countries", paint: { "line-color": "#27406d", "line-width": 0.6 } });
       } catch { setError("Country outlines failed to load; tracking still works."); }
 
-      map.addSource("route-done", { type: "geojson", data: EMPTY as never });
-      map.addSource("route-todo", { type: "geojson", data: EMPTY as never });
-      map.addLayer({ id: "route-todo", type: "line", source: "route-todo", paint: { "line-color": "#8fa0c4", "line-width": 1.2, "line-dasharray": [2, 2], "line-opacity": 0.7 } });
-      map.addLayer({ id: "route-done", type: "line", source: "route-done", paint: { "line-color": "#d4af37", "line-width": 2.2 } });
-
-      const stopsFC = { type: "FeatureCollection", features: schedule.stops.map((s) => ({ type: "Feature", properties: { id: s.dest.id, name: s.dest.name, index: s.index, featured: !!s.dest.featured }, geometry: { type: "Point", coordinates: [s.dest.lon, s.dest.lat] } })) };
-      map.addSource("stops", { type: "geojson", data: stopsFC as never });
+      map.addSource("route", { type: "geojson", data: legFeatures(schedule) as never });
+      map.addLayer({ id: "route-todo", type: "line", source: "route", filter: [">=", ["get", "i"], 0], paint: { "line-color": "#8fa0c4", "line-width": 0.8, "line-opacity": 0.35 } });
+      map.addLayer({ id: "route-done", type: "line", source: "route", filter: ["<", ["get", "i"], 0], paint: { "line-color": "#d4af37", "line-width": 1.8 } });
+      map.addSource("stops", { type: "geojson", data: stopsFC(schedule, 0) as never });
       map.addLayer({ id: "stops", type: "circle", source: "stops", paint: { "circle-radius": ["case", ["get", "featured"], 7, 4.5], "circle-color": ["case", ["==", ["get", "visited"], true], "#1f8a4c", "#c8102e"], "circle-stroke-color": "#eef3ff", "circle-stroke-width": 1 } });
       map.on("click", "stops", (e) => { const id = e.features?.[0]?.properties?.id as string | undefined; if (id) onSelectRef.current?.(id); });
       const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
@@ -117,16 +116,14 @@ export default function SantaMap({ schedule, state, follow, focus, cityData, onS
     if (sleighRef.current) sleighRef.current.style.transform = `scaleX(${state.bearing > 180 ? -1 : 1})`;
     if (lastVisited.current !== state.visited) {
       lastVisited.current = state.visited;
-      (map.getSource("route-done") as GeoJSONSource).setData(routeLines(schedule, "visited", state.visited) as never);
-      (map.getSource("route-todo") as GeoJSONSource).setData(routeLines(schedule, "upcoming", state.visited) as never);
-      const stopsSrc = map.getSource("stops") as GeoJSONSource;
-      stopsSrc.setData({ type: "FeatureCollection", features: schedule.stops.map((s) => ({ type: "Feature", properties: { id: s.dest.id, name: s.dest.name, index: s.index, featured: !!s.dest.featured, visited: s.index < state.visited }, geometry: { type: "Point", coordinates: [s.dest.lon, s.dest.lat] } })) } as never);
+      map.setFilter("route-done", ["<", ["get", "i"], state.visited]);
+      map.setFilter("route-todo", [">=", ["get", "i"], state.visited]);
+      (map.getSource("stops") as GeoJSONSource).setData(stopsFC(schedule, state.visited) as never);
     }
     if (follow) map.easeTo({ center: [state.position.lon, clampLat(state.position.lat)], duration: 600, easing: (t) => t });
   }, [state, loaded, follow, schedule]);
 
   // All ~66k cities: gray until Santa's simulated delivery wave reaches them, then green.
-  const doneRef = useRef(-1);
   useEffect(() => {
     const map = mapRef.current; if (!loaded || !map || !cityData) return;
     if (!map.getSource("cities")) {

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Crosshair, Gauge, ListChecks, MapPin, TriangleAlert } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useTracking } from "@/hooks/useTracking";
+import { useCityRows } from "@/hooks/useCityRows";
 import Dashboard from "@/components/dashboard/Dashboard";
 import Countdown from "@/components/christmas/Countdown";
 import Destinations, { type FocusPoint } from "@/components/tracking/Destinations";
@@ -21,7 +22,8 @@ const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
 ];
 
 export default function Home() {
-  const t = useTracking();
+  const rowsState = useCityRows();
+  const t = useTracking(rowsState.status === "ready" ? rowsState.rows : null);
   const cityData = useCityData(t.schedule);
   const cityStats = cityData ? { delivered: deliveredCount(cityData, t.nowMs), total: cityData.rows.length } : null;
   const sec = Math.floor(t.nowMs / 1000);
@@ -36,7 +38,7 @@ export default function Home() {
   const focusPoint = (p: FocusPoint) => { setFollow(false); setFocus({ ...p, n: Date.now() }); };
   const focusStop = (id: string) => { const s = t.schedule.stops.find((x) => x.dest.id === id); if (s) focusPoint({ lat: s.dest.lat, lon: s.dest.lon, label: s.dest.name }); };
 
-  if (!t.ready) return <div className="grid min-h-screen place-items-center text-sm text-[var(--mute)]">Loading Santa Command Center…</div>;
+  if (!t.ready || rowsState.status === "loading") return <div className="grid min-h-screen place-items-center text-sm text-[var(--mute)]">Loading Santa Command Center and 65,950 cities…</div>;
 
   return (
     <div className="flex min-h-screen flex-col">

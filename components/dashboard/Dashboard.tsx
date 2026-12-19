@@ -16,9 +16,9 @@ export default function Dashboard({ state, schedule, cities }: { state: Tracking
     ["Speed", state.speedKmh ? `${Math.round(state.speedKmh).toLocaleString()} km/h` : "0 km/h"],
     ["Distance traveled", km(state.traveledKm)],
     ["Distance remaining", km(state.remainingKm)],
-    ["Route hubs visited", `${state.visited} / ${state.total}`],
+    ["Route stops visited", `${state.visited} / ${state.total}`],
     ["Cities delivered", cities ? `${cities.delivered.toLocaleString()} / ${cities.total.toLocaleString()}` : "Loading…"],
-    ["Route hubs remaining", String(state.remaining)],
+    ["Route stops remaining", String(state.remaining)],
     ["Flight duration", formatDuration(state.elapsedMs)],
     ["Last update", new Date(state.nowMs).toISOString().slice(11, 19) + " UTC"],
   ];

@@ -40,3 +40,29 @@ export function buildSchedule(year: number, dests: Destination[] = DESTINATIONS)
     totalKm,
   };
 }
+
+export interface TourStop { dest: Destination; targetMs: number }
+export interface TourOptions { minGapMs: number; dwellMs: number; cruiseKmh: number }
+export const DEFAULT_TOUR: TourOptions = { minGapMs: 12_000, dwellMs: 5_000, cruiseKmh: 30_000 };
+
+/**
+ * City-to-city tour: stops arrive at their wave target time, but never faster than the sleigh's
+ * cruise speed allows (so the sleigh can lag the wave in dense regions, never teleport).
+ */
+export function buildTourSchedule(year: number, tour: TourStop[], opts: TourOptions = DEFAULT_TOUR): Schedule {
+  const stops: ScheduledStop[] = [];
+  let prevArrival = -Infinity;
+  let prev: { lat: number; lon: number } = NORTH_POLE;
+  let totalKm = 0;
+  tour.forEach(({ dest, targetMs }, index) => {
+    const distFromPrevKm = haversineKm(prev, dest);
+    const gapMs = Math.max(opts.minGapMs, opts.dwellMs + (distFromPrevKm / opts.cruiseKmh) * 3600_000);
+    const arrivalMs = Math.max(targetMs, prevArrival + gapMs);
+    totalKm += distFromPrevKm;
+    stops.push({ index, dest, arrivalMs, departMs: arrivalMs + opts.dwellMs, distFromPrevKm });
+    prevArrival = arrivalMs; prev = dest;
+  });
+  const last = stops[stops.length - 1];
+  totalKm += haversineKm(last.dest, NORTH_POLE);
+  return { year, departPoleMs: stops[0].arrivalMs - POLE_LEAD_MS, stops, returnDepartMs: last.departMs, returnArriveMs: last.departMs + RETURN_MS, totalKm };
+}
