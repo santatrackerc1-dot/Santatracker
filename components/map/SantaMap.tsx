@@ -9,6 +9,7 @@ import type { Schedule, TrackingState } from "@/lib/tracking/types";
 import { NORTH_POLE } from "@/lib/data/destinations";
 import { haversineKm, samplePath, splitAtAntimeridian } from "@/lib/geo/geo";
 import { countryName } from "@/lib/data/cities";
+import { unwrapCountries } from "@/lib/geo/countries";
 import type { CityData } from "@/lib/data/cityTimes";
 
 export interface MapFocus { lat: number; lon: number; label: string; n: number }
@@ -16,21 +17,6 @@ interface Props { schedule: Schedule; state: TrackingState; follow: boolean; foc
 
 const clampLat = (lat: number) => Math.max(-84, Math.min(84, lat));
 const EMPTY = { type: "FeatureCollection", features: [] } as const;
-
-/** Natural Earth polygons that cross the date line (e.g. Russia, Fiji) come with lon jumping +-180; make rings continuous. Antarctica is dropped (not drawable in Mercator). */
-function unwrapRing(ring: number[][]): number[][] {
-  let off = 0; let prev = ring[0][0];
-  return ring.map(([lon, lat]) => { if (lon - prev > 180) off -= 360; else if (lon - prev < -180) off += 360; prev = lon; return [lon + off, lat]; });
-}
-function unwrapCountries(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCollection {
-  const features = fc.features.filter((f) => (f.properties as { name?: string } | null)?.name !== "Antarctica").map((f) => {
-    const g = f.geometry;
-    if (g.type === "Polygon") return { ...f, geometry: { ...g, coordinates: g.coordinates.map(unwrapRing) } };
-    if (g.type === "MultiPolygon") return { ...f, geometry: { ...g, coordinates: g.coordinates.map((p) => p.map(unwrapRing)) } };
-    return f;
-  });
-  return { ...fc, features } as GeoJSON.FeatureCollection;
-}
 
 /** One static feature per leg (leg i leads to stop i; last leg returns to the pole). Visited state is applied with layer filters. */
 function legFeatures(schedule: Schedule) {

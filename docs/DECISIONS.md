@@ -10,3 +10,5 @@
 9. Antarctica dropped from base map; date-line polygons unwrapped client-side.
 10. Every-city tracking = longitude-aware delivery wave over all cities; sleigh flies hub backbone. Avoids a physically absurd 66k-stop flight path.
 11. City-to-city tour (user request: look faster, not steady over oceans). 957 stops, 50,000 km/h cap, NN window 60 (tuned by lab runs: 20/60/120/250/500). Hub provider kept as fallback.
+12. 3D globe built with three.js (MapLibre 4.x has no globe projection; Cesium too heavy for a $0 Vercel Hobby app). 2D MapLibre map kept as a toggle/fallback.
+13. Sketchfab models cannot be embedded on a WebGL globe via iframe; user supplies a downloaded GLB at public/models/sleigh.glb.

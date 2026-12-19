@@ -17,7 +17,12 @@
 ## Not built yet
 Command Center page, Santa/reindeer profile, 3D globe (Cesium evaluation), Puerto Rico dedicated page, weather, trivia, sound, shareable city pages, accessibility audit.
 
-## Every-city tracking (new)
+## 3D globe (new)
+- `components/map/SantaGlobe.tsx` (three.js, OrbitControls, GLTFLoader): equirectangular canvas texture from the bundled countries, route as line segments (flown/upcoming via draw ranges), 66k city points (gray -> green, recolored every 3 s mission time), hub markers, glowing sleigh that smoothly follows position/bearing, Follow camera (turns off when the user drags), fly-to for city focus. 3D/2D toggle on the map card (default 3D; falls back to the MapLibre 2D map if WebGL is missing).
+- Sleigh model: loads `public/models/sleigh.glb` if present (auto-scaled/centered, first animation clip played, footer credit shown); otherwise a built-in low-poly sleigh. The Sketchfab model (julija.pesticek) is NOT in the repo: it could not be downloaded from the sandbox and its license was not verified. See `public/models/README.md`. Loader path was verified with a placeholder GLB (removed).
+- Unverified: real Sketchfab model orientation/scale (adjust MODEL_YAW), mobile GPU performance of 66k points.
+
+## Every-city tracking
 - All 65,950 cities get a simulated delivery time: 02:00 local clock time in their tz (tz-lookup), shifted by longitude from the zone's central meridian (eastern cities first), clamped to the mission window. Code: `lib/data/cityTimes.ts`, `hooks/useCityData.ts`, `lib/tracking/cityEvents.ts`. Computes in ~180 ms. Test: `npx tsx --tsconfig tsconfig.json scripts/test-cities.ts`.
 - **Sleigh now flies a city-to-city tour** (`lib/tracking/tour.ts`, `lib/providers/tour.ts`): 957 stops = 31 original hubs + top ~1000 cities by population, ordered by wave time then nearest-neighbour inside windows of 60 cities; cruise cap 50,000 km/h; ~358,000 km; mission ~28.5 h (sleigh lags the wave by avg 27 min, max ~2 h). If cities fail to load, falls back to the old 31-hub provider (`lib/providers/simulation.ts`).
 - Cities not in the tour are still marked delivered by the wave (map dots turn green, dashboard counter, feed wave events). It is NOT a 66k-stop flight path.

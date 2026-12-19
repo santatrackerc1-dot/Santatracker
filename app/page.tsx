@@ -13,6 +13,7 @@ import { deliveredCount } from "@/lib/data/cityTimes";
 import { cityWaveEvents } from "@/lib/tracking/cityEvents";
 import ClockControls from "@/components/navigation/ClockControls";
 
+const SantaGlobe = dynamic(() => import("@/components/map/SantaGlobe"), { ssr: false, loading: () => <div className="grid h-full place-items-center text-sm text-[var(--mute)]">Loading 3D globe…</div> });
 const SantaMap = dynamic(() => import("@/components/map/SantaMap"), { ssr: false, loading: () => <div className="grid h-full place-items-center text-sm text-[var(--mute)]">Loading map…</div> });
 type Tab = "dashboard" | "destinations" | "feed";
 const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
@@ -34,6 +35,9 @@ export default function Home() {
   }, [cityData, sec, t.state.events.length]);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [follow, setFollow] = useState(true);
+  const [view, setView] = useState<"3d" | "2d">("3d");
+  const [viewNote, setViewNote] = useState<string | null>(null);
+  const [modelLoaded, setModelLoaded] = useState(false);
   const [focus, setFocus] = useState<{ lat: number; lon: number; label: string; n: number } | null>(null);
   const focusPoint = (p: FocusPoint) => { setFollow(false); setFocus({ ...p, n: Date.now() }); };
   const focusStop = (id: string) => { const s = t.schedule.stops.find((x) => x.dest.id === id); if (s) focusPoint({ lat: s.dest.lat, lon: s.dest.lon, label: s.dest.name }); };
@@ -57,7 +61,13 @@ export default function Home() {
       </div>
       <main className="mx-auto grid w-full max-w-[1400px] flex-1 gap-3 p-3 lg:grid-cols-[1fr_420px]">
         <div className="card relative h-[55vh] min-h-[320px] overflow-hidden lg:h-[calc(100vh-150px)]">
-          <SantaMap schedule={t.schedule} state={t.state} follow={follow} focus={focus} cityData={cityData} onSelectStop={focusStop} />
+          {view === "3d"
+            ? <SantaGlobe schedule={t.schedule} state={t.state} follow={follow} focus={focus} cityData={cityData} onUserInteract={() => setFollow(false)} onModelStatus={setModelLoaded} onError={(m) => { setViewNote(m); setView("2d"); }} />
+            : <SantaMap schedule={t.schedule} state={t.state} follow={follow} focus={focus} cityData={cityData} onSelectStop={focusStop} />}
+          <div className="absolute right-3 top-3 z-10 flex overflow-hidden rounded-md border border-[var(--navy-700)] bg-[var(--navy-900)]/90 text-xs" role="group" aria-label="Map view" style={view === "2d" ? { right: 56 } : undefined}>
+            {(["3d", "2d"] as const).map((v) => (<button key={v} onClick={() => { setView(v); setViewNote(null); }} aria-pressed={view === v} className={`px-2.5 py-1.5 ${view === v ? "bg-[var(--navy-700)] text-[var(--gold)]" : ""}`}>{v.toUpperCase()}</button>))}
+          </div>
+          {viewNote && <div className="absolute bottom-3 left-3 right-3 z-10 rounded bg-[var(--navy-800)] px-3 py-2 text-xs text-[var(--gold)]">{viewNote} Showing the 2D map instead.</div>}
           <button onClick={() => setFollow((f) => !f)} aria-pressed={follow} className={`absolute left-3 top-3 flex items-center gap-1.5 rounded-md border bg-[var(--navy-900)]/90 px-2.5 py-1.5 text-xs ${follow ? "border-[var(--gold)] text-[var(--gold)]" : "border-[var(--navy-700)]"}`}>
             <Crosshair className="h-3.5 w-3.5" />Follow Santa
           </button>
@@ -77,7 +87,7 @@ export default function Home() {
         </aside>
       </main>
       <footer className="px-4 pb-4 text-center text-[11px] text-[var(--mute)]">
-        Simulated tracking. City data © GeoNames (CC BY 4.0). Country outlines: Natural Earth (public domain). Not affiliated with NORAD.
+        Simulated tracking. City data © GeoNames (CC BY 4.0). Country outlines: Natural Earth (public domain). Not affiliated with NORAD.{modelLoaded && " Sleigh model: \"Animated Low-Poly Santa's Sleigh with Reindeers\" by julija.pesticek (Sketchfab)."}
       </footer>
     </div>
   );
