@@ -8,3 +8,4 @@
 7. maplibre-gl pinned 4.7.1 (v6 blank map due to worker loading).
 8. 65,950-city dataset (GeoNames via all-the-cities, pop>=3000), lazy-loaded; tz via tz-lookup. Non-route cities use a labelled 02:00-local simulation rule.
 9. Antarctica dropped from base map; date-line polygons unwrapped client-side.
+10. Every-city tracking = longitude-aware delivery wave over all cities; sleigh flies hub backbone. Avoids a physically absurd 66k-stop flight path.

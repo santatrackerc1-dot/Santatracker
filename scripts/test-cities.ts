@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { computeCityData, deliveredCount } from "../lib/data/cityTimes";
+import { createSimulationProvider } from "../lib/providers/simulation";
+const rows = JSON.parse(fs.readFileSync("public/data/cities.json", "utf8"));
+const s = createSimulationProvider(2026).getSchedule();
+const t0 = Date.now(); const d = computeCityData(rows, 2026, s.departPoleMs, s.returnArriveMs); const ms = Date.now() - t0;
+console.log(`computed ${rows.length} cities in ${ms} ms`);
+assert.ok(ms < 8000);
+for (let i = 1; i < d.sorted.length; i++) assert.ok(d.sorted[i] >= d.sorted[i - 1]);
+assert.equal(deliveredCount(d, s.departPoleMs), 0);
+assert.equal(deliveredCount(d, s.returnArriveMs), rows.length);
+const mid = deliveredCount(d, Date.UTC(2026, 11, 25, 6, 0));
+console.log("delivered by 06:00 UTC Dec 25:", mid);
+const ponce = rows.findIndex((r: any[]) => r[0] === "Ponce" && r[1] === "PR"); const t = d.times[ponce];
+console.log("Ponce delivery UTC:", new Date(t).toISOString());
+assert.ok(Math.abs(t - Date.UTC(2026, 11, 25, 6, 0)) < 3 * 3600_000);
+console.log("city tests passed");

@@ -8,10 +8,11 @@ import type { Topology } from "topojson-specification";
 import type { Schedule, TrackingState } from "@/lib/tracking/types";
 import { NORTH_POLE } from "@/lib/data/destinations";
 import { samplePath, splitAtAntimeridian } from "@/lib/geo/geo";
-import { loadCities, countryName } from "@/lib/data/cities";
+import { countryName } from "@/lib/data/cities";
+import type { CityData } from "@/lib/data/cityTimes";
 
 export interface MapFocus { lat: number; lon: number; label: string; n: number }
-interface Props { schedule: Schedule; state: TrackingState; follow: boolean; focus?: MapFocus | null; onSelectStop?: (id: string) => void }
+interface Props { schedule: Schedule; state: TrackingState; follow: boolean; focus?: MapFocus | null; cityData?: CityData | null; onSelectStop?: (id: string) => void }
 
 const clampLat = (lat: number) => Math.max(-84, Math.min(84, lat));
 const EMPTY = { type: "FeatureCollection", features: [] } as const;
@@ -44,7 +45,7 @@ function routeLines(schedule: Schedule, upTo: "visited" | "upcoming", visited: n
   return { type: "FeatureCollection" as const, features: feats };
 }
 
-export default function SantaMap({ schedule, state, follow, focus, onSelectStop }: Props) {
+export default function SantaMap({ schedule, state, follow, focus, cityData, onSelectStop }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
@@ -92,19 +93,6 @@ export default function SantaMap({ schedule, state, follow, focus, onSelectStop 
       map.on("mouseenter", "stops", (e) => { map.getCanvas().style.cursor = "pointer"; const f = e.features?.[0]; if (f) popup.setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number]).setText(String(f.properties?.name)).addTo(map); });
       map.on("mouseleave", "stops", () => { map.getCanvas().style.cursor = ""; popup.remove(); });
 
-      // All ~66k cities as small dots, visible when zoomed in. Loaded lazily; failure is non-fatal.
-      loadCities().then((idx) => {
-        if (!mapRef.current) return;
-        const fc = { type: "FeatureCollection", features: idx.rows.map((r) => ({ type: "Feature", properties: { n: r[0], c: r[1], p: r[4] }, geometry: { type: "Point", coordinates: [r[3], r[2]] } })) };
-        map.addSource("cities", { type: "geojson", data: fc as never });
-        map.addLayer({ id: "cities", type: "circle", source: "cities", minzoom: 3, paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 1.2, 6, 3, 9, 4.5],
-          "circle-color": "#8fa0c4", "circle-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.45, 6, 0.85] } }, "stops");
-        const cpop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
-        map.on("mouseenter", "cities", (e) => { map.getCanvas().style.cursor = "pointer"; const f = e.features?.[0]; if (f) cpop.setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number]).setText(`${f.properties?.n}, ${countryName(String(f.properties?.c))}`).addTo(map); });
-        map.on("mouseleave", "cities", () => { map.getCanvas().style.cursor = ""; cpop.remove(); });
-      }).catch(() => { /* city dots unavailable; route stops still work */ });
-
       map.addSource("focus", { type: "geojson", data: EMPTY as never });
       map.addLayer({ id: "focus-ring", type: "circle", source: "focus", paint: { "circle-radius": 11, "circle-color": "rgba(212,175,55,0.15)", "circle-stroke-color": "#d4af37", "circle-stroke-width": 2 } });
 
@@ -137,6 +125,33 @@ export default function SantaMap({ schedule, state, follow, focus, onSelectStop 
     if (follow) map.easeTo({ center: [state.position.lon, clampLat(state.position.lat)], duration: 600, easing: (t) => t });
   }, [state, loaded, follow, schedule]);
 
+  // All ~66k cities: gray until Santa's simulated delivery wave reaches them, then green.
+  const doneRef = useRef(-1);
+  useEffect(() => {
+    const map = mapRef.current; if (!loaded || !map || !cityData) return;
+    if (!map.getSource("cities")) {
+      const fc = { type: "FeatureCollection", features: cityData.rows.map((r, i) => ({ type: "Feature", properties: { n: r[0], c: r[1], t: cityData.times[i] }, geometry: { type: "Point", coordinates: [r[3], r[2]] } })) };
+      map.addSource("cities", { type: "geojson", data: fc as never });
+      const radius = ["interpolate", ["linear"], ["zoom"], 0, 0.5, 2, 0.9, 3, 1.4, 6, 3, 9, 4.5] as never;
+      const common = { type: "circle", source: "cities", minzoom: 0 } as const;
+      map.addLayer({ ...common, id: "cities-todo", filter: [">", ["get", "t"], 0], paint: { "circle-radius": radius, "circle-color": "#8fa0c4", "circle-opacity": 0.6 } }, "stops");
+      map.addLayer({ ...common, id: "cities-done", filter: ["<=", ["get", "t"], 0], paint: { "circle-radius": radius, "circle-color": "#34c27a", "circle-opacity": 0.85 } }, "stops");
+      const pop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+      for (const id of ["cities-todo", "cities-done"]) {
+        map.on("mouseenter", id, (e) => { map.getCanvas().style.cursor = "pointer"; const f = e.features?.[0]; if (f) pop.setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number]).setText(`${f.properties?.n}, ${countryName(String(f.properties?.c))}`).addTo(map); });
+        map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; pop.remove(); });
+      }
+      doneRef.current = -1;
+    }
+    // Re-filter at most every 3 s of mission time (filters re-evaluate 66k points).
+    const bucket = Math.floor(state.nowMs / 3000);
+    if (doneRef.current !== bucket) {
+      doneRef.current = bucket;
+      map.setFilter("cities-todo", [">", ["get", "t"], state.nowMs]);
+      map.setFilter("cities-done", ["<=", ["get", "t"], state.nowMs]);
+    }
+  }, [cityData, loaded, state.nowMs]);
+
   useEffect(() => {
     const map = mapRef.current; if (!loaded || !map || !focus) return;
     const src = map.getSource("focus") as GeoJSONSource | undefined;
@@ -151,7 +166,9 @@ export default function SantaMap({ schedule, state, follow, focus, onSelectStop 
       {error && <div className="absolute left-3 bottom-8 right-3 rounded bg-[var(--navy-800)] px-3 py-2 text-xs text-[var(--gold)]">{error}</div>}
       <div className="pointer-events-none absolute left-3 bottom-8 hidden rounded bg-[var(--navy-900)]/90 px-3 py-2 text-xs sm:block">
         <div><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#1f8a4c]" />Visited</div>
-        <div><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#c8102e]" />Upcoming</div>
+        <div><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#c8102e]" />Upcoming route stop</div>
+        <div><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#34c27a]" />City delivered</div>
+        <div><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#8fa0c4]" />City waiting</div>
         <div><span className="mr-1 inline-block h-[2px] w-3 bg-[#d4af37] align-middle" />Route flown</div>
       </div>
     </div>

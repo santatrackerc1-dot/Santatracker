@@ -5,7 +5,7 @@ import { formatDuration } from "@/lib/geo/time";
 const STATUS: Record<TrackingState["status"], string> = { preflight: "Pre-flight", "en-route": "En route", "at-destination": "Delivering", returning: "Returning home", complete: "Mission complete" };
 const km = (n: number) => `${Math.round(n).toLocaleString()} km`;
 
-export default function Dashboard({ state, schedule }: { state: TrackingState; schedule: Schedule }) {
+export default function Dashboard({ state, schedule, cities }: { state: TrackingState; schedule: Schedule; cities?: { delivered: number; total: number } | null }) {
   const cur = state.currentStop ?? state.nextStop;
   const pct = Math.min(100, (state.traveledKm / state.totalKm) * 100);
   const rows: [string, string][] = [
@@ -16,8 +16,9 @@ export default function Dashboard({ state, schedule }: { state: TrackingState; s
     ["Speed", state.speedKmh ? `${Math.round(state.speedKmh).toLocaleString()} km/h` : "0 km/h"],
     ["Distance traveled", km(state.traveledKm)],
     ["Distance remaining", km(state.remainingKm)],
-    ["Destinations visited", `${state.visited} / ${state.total}`],
-    ["Destinations remaining", String(state.remaining)],
+    ["Route hubs visited", `${state.visited} / ${state.total}`],
+    ["Cities delivered", cities ? `${cities.delivered.toLocaleString()} / ${cities.total.toLocaleString()}` : "Loading…"],
+    ["Route hubs remaining", String(state.remaining)],
     ["Flight duration", formatDuration(state.elapsedMs)],
     ["Last update", new Date(state.nowMs).toISOString().slice(11, 19) + " UTC"],
   ];

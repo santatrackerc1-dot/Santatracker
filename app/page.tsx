@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Crosshair, Gauge, ListChecks, MapPin, TriangleAlert } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useTracking } from "@/hooks/useTracking";
@@ -7,6 +7,9 @@ import Dashboard from "@/components/dashboard/Dashboard";
 import Countdown from "@/components/christmas/Countdown";
 import Destinations, { type FocusPoint } from "@/components/tracking/Destinations";
 import ActivityFeed from "@/components/tracking/ActivityFeed";
+import { useCityData } from "@/hooks/useCityData";
+import { deliveredCount } from "@/lib/data/cityTimes";
+import { cityWaveEvents } from "@/lib/tracking/cityEvents";
 import ClockControls from "@/components/navigation/ClockControls";
 
 const SantaMap = dynamic(() => import("@/components/map/SantaMap"), { ssr: false, loading: () => <div className="grid h-full place-items-center text-sm text-[var(--mute)]">Loading map…</div> });
@@ -19,6 +22,14 @@ const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
 
 export default function Home() {
   const t = useTracking();
+  const cityData = useCityData(t.schedule);
+  const cityStats = cityData ? { delivered: deliveredCount(cityData, t.nowMs), total: cityData.rows.length } : null;
+  const sec = Math.floor(t.nowMs / 1000);
+  const feedEvents = useMemo(() => {
+    if (!cityData) return t.state.events;
+    return [...t.state.events, ...cityWaveEvents(cityData, sec * 1000, t.schedule.departPoleMs)].sort((a, b) => a.atMs - b.atMs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityData, sec, t.state.events.length]);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [follow, setFollow] = useState(true);
   const [focus, setFocus] = useState<{ lat: number; lon: number; label: string; n: number } | null>(null);
@@ -44,7 +55,7 @@ export default function Home() {
       </div>
       <main className="mx-auto grid w-full max-w-[1400px] flex-1 gap-3 p-3 lg:grid-cols-[1fr_420px]">
         <div className="card relative h-[55vh] min-h-[320px] overflow-hidden lg:h-[calc(100vh-150px)]">
-          <SantaMap schedule={t.schedule} state={t.state} follow={follow} focus={focus} onSelectStop={focusStop} />
+          <SantaMap schedule={t.schedule} state={t.state} follow={follow} focus={focus} cityData={cityData} onSelectStop={focusStop} />
           <button onClick={() => setFollow((f) => !f)} aria-pressed={follow} className={`absolute left-3 top-3 flex items-center gap-1.5 rounded-md border bg-[var(--navy-900)]/90 px-2.5 py-1.5 text-xs ${follow ? "border-[var(--gold)] text-[var(--gold)]" : "border-[var(--navy-700)]"}`}>
             <Crosshair className="h-3.5 w-3.5" />Follow Santa
           </button>
@@ -58,9 +69,9 @@ export default function Home() {
               </button>
             ))}
           </nav>
-          {tab === "dashboard" && <Dashboard state={t.state} schedule={t.schedule} />}
+          {tab === "dashboard" && <Dashboard state={t.state} schedule={t.schedule} cities={cityStats} />}
           {tab === "destinations" && <Destinations schedule={t.schedule} state={t.state} onFocus={focusPoint} />}
-          {tab === "feed" && <ActivityFeed events={t.state.events} nowMs={t.nowMs} />}
+          {tab === "feed" && <ActivityFeed events={feedEvents} nowMs={t.nowMs} />}
         </aside>
       </main>
       <footer className="px-4 pb-4 text-center text-[11px] text-[var(--mute)]">
