@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# CesiumJS runtime copied by scripts/copy-cesium.cjs
+/public/cesium

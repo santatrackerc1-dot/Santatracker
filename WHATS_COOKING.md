@@ -17,10 +17,14 @@
 ## Not built yet
 Command Center page, Santa/reindeer profile, 3D globe (Cesium evaluation), Puerto Rico dedicated page, weather, trivia, sound, shareable city pages, accessibility audit.
 
-## 3D globe (new)
-- `components/map/SantaGlobe.tsx` (three.js, OrbitControls, GLTFLoader): equirectangular canvas texture from the bundled countries, route as line segments (flown/upcoming via draw ranges), 66k city points (gray -> green, recolored every 3 s mission time), hub markers, glowing sleigh that smoothly follows position/bearing, Follow camera (turns off when the user drags), fly-to for city focus. 3D/2D toggle on the map card (default 3D; falls back to the MapLibre 2D map if WebGL is missing).
-- Sleigh model: loads `public/models/sleigh.glb` if present (auto-scaled/centered, first animation clip played, footer credit shown); otherwise a built-in low-poly sleigh. The Sketchfab model (julija.pesticek) is NOT in the repo: it could not be downloaded from the sandbox and its license was not verified. See `public/models/README.md`. Loader path was verified with a placeholder GLB (removed).
-- Unverified: real Sketchfab model orientation/scale (adjust MODEL_YAW), mobile GPU performance of 66k points.
+## 3D Earth (CesiumJS, NORAD-style)
+- Replaced the three.js globe (user disliked it). `components/map/SantaCesium.tsx` loads the prebuilt CesiumJS bundle from `/public/cesium` (copied from node_modules by `scripts/copy-cesium.cjs` via `predev`/`prebuild`; folder is gitignored, so `cesium` must stay in `dependencies` for Vercel).
+- Imagery: bundled Natural Earth II (always works, offline) + NASA GIBS Blue Marble (day) and VIIRS Black Marble (night lights) as optional layers (free, no key). **GIBS layers could not be tested from the sandbox (network allowlist); tile failures are swallowed and fall back to Natural Earth.** Please check the live site shows night-side city lights.
+- Real sun: viewer clock is set to the simulated mission time every frame, so the day/night terminator is correct for Dec 25.
+- Interactive: drag/zoom/tilt; click any of 65,950 city points for an info card (local time, distance from Santa, delivered/waiting, simulated time); city search flies the camera there; Follow Santa uses Cesium trackedEntity (user can still orbit/zoom while following); 3D/2D toggle keeps the MapLibre 2D map.
+- Sleigh: original generated model `public/models/sleigh.glb` (Santa + 8 reindeer + Rudolph), made by `scripts/make-sleigh.py` (trimesh). Heading offset constant `MODEL_HEADING_OFFSET` is tuned for it; a replacement model may need a different value. No Ion token/account is used.
+- ?debug in the URL exposes `window.__sccViewer` for browser tests.
+- Verified (headless Chromium): renders, sleigh faces direction of travel, city click card, no page errors. Not verified: GIBS tiles, real GPU/mobile performance (66k points + Cesium is heavy; watch phones).
 
 ## Every-city tracking
 - All 65,950 cities get a simulated delivery time: 02:00 local clock time in their tz (tz-lookup), shifted by longitude from the zone's central meridian (eastern cities first), clamped to the mission window. Code: `lib/data/cityTimes.ts`, `hooks/useCityData.ts`, `lib/tracking/cityEvents.ts`. Computes in ~180 ms. Test: `npx tsx --tsconfig tsconfig.json scripts/test-cities.ts`.
